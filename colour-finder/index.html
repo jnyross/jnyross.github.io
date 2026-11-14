@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Colour Finder v2 — automated drape test</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin:0; padding:0; min-height:100%; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    background:#7f7f7f; color:#1c1c1e; transition: background 0.25s ease;
+  }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 22px 18px 60px; }
+  .card {
+    background: rgba(255,255,255,0.96); border-radius: 18px;
+    padding: 26px 28px; box-shadow: 0 10px 34px rgba(0,0,0,0.22);
+  }
+  h1 { font-size: 30px; margin: 0 0 8px; font-weight: 700; }
+  h2 { font-size: 21px; margin: 26px 0 10px; }
+  p, li { font-size: 16.5px; line-height: 1.55; }
+  .sub { color:#555; margin-top:0; }
+  button {
+    font-size: 17px; font-weight: 600; border: none; cursor: pointer;
+    background:#1f3350; color:#fff; padding: 13px 26px; border-radius: 999px;
+  }
+  button.secondary { background:#e8e6e1; color:#1c1c1e; }
+  button:disabled { opacity: 0.45; cursor: default; }
+  .btnrow { display:flex; gap:12px; flex-wrap:wrap; margin-top:18px; }
+  .hidden { display:none !important; }
+
+  /* --- test stage --- */
+  #stage { position: fixed; inset: 0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; }
+  #videoBox {
+    position: relative; width: min(62vh, 92vw); aspect-ratio: 4/3;
+    border-radius: 16px; overflow: hidden; background:#000;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.35);
+  }
+  #video { width:100%; height:100%; object-fit: cover; transform: scaleX(-1); }
+  #oval {
+    position:absolute; top:6%; bottom:6%; left:32%; right:32%;
+    border: 3px dashed rgba(255,255,255,0.85); border-radius: 50%;
+    pointer-events:none;
+  }
+  #pill {
+    color:#fff; mix-blend-mode:difference; font-size:19px; letter-spacing:0.03em;
+    padding:6px 18px; border:1.5px solid rgba(255,255,255,0.9); border-radius:999px;
+    user-select:none; white-space:nowrap; text-align:center;
+  }
+  #progressOuter { width:min(62vh,92vw); height:8px; background:rgba(255,255,255,0.35); border-radius:99px; overflow:hidden; }
+  #progressInner { height:100%; width:0%; background:rgba(255,255,255,0.95); mix-blend-mode:difference; transition: width 0.3s; }
+  #countdown { font-size: 92px; font-weight:700; color:#fff; mix-blend-mode:difference; }
+  #flash { position:fixed; inset:0; background:#fff; opacity:0; pointer-events:none; }
+  #abortBtn { mix-blend-mode:difference; background:transparent; border:1.5px solid #fff; color:#fff; }
+
+  /* --- results --- */
+  .verdict { font-size: 34px; font-weight: 800; margin: 4px 0 2px; }
+  .conf { color:#555; }
+  table { border-collapse: collapse; width:100%; margin-top:8px; }
+  th, td { text-align:left; padding: 8px 10px; border-bottom: 1px solid #e3e1dc; font-size:15.5px; }
+  th { color:#555; font-weight:600; }
+  .grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(120px,1fr)); gap:10px; margin-top:10px; }
+  .cell { border-radius:10px; overflow:hidden; background:#111; }
+  .cell img { width:100%; display:block; aspect-ratio: 4/3; object-fit: cover; }
+  .cell .cap { color:#eee; font-size:12.5px; padding:5px 8px; display:flex; justify-content:space-between; gap:6px; }
+  .bar { height:8px; background:#e8e6e1; border-radius:99px; overflow:hidden; margin-top:4px; }
+  .bar > div { height:100%; background:#6c7040; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; margin-top:6px; }
+  .chip { padding:6px 13px; border-radius:999px; color:#fff; font-size:14.5px; font-weight:600; text-shadow:0 1px 3px rgba(0,0,0,0.45); }
+  .note { background:#f4f1ea; border-radius:12px; padding:12px 16px; font-size:14.5px; color:#444; }
+  .err { background:#fdecea; color:#7a1f16; border-radius:12px; padding:14px 18px; }
+</style>
+</head>
+<body>
+
+<!-- ============ INTRO ============ -->
+<div class="wrap" id="introView">
+  <div class="card">
+    <h1>Colour Finder v2</h1>
+    <p class="sub">An automated version of the screen-drape test. No clicking through colours, no screenshots, nobody else needed.</p>
+    <p><strong>How it works:</strong> the screen fills with 17 diagnostic colours, one at a time, about 2 seconds each. Your camera photographs your face under each colour automatically. When it finishes (under a minute) it scores every frame — evenness of skin, blotchiness, loss of natural warmth, washed-out or drained shifts, measured against your own neutral-grey baseline — and gives you a season verdict with the reasoning. Version 2 also measures your skin in CIELAB, tracks the erythema (redness) shift and under-eye shadowing under every colour, and checks that the drape signal was actually strong enough to trust before it believes its own scores.</p>
+    <h2>Before you start</h2>
+    <ul>
+      <li>Use a laptop if you can — a big screen lights your face better than a phone.</li>
+      <li>Turn screen brightness up to maximum, and dim the room lights if you can.</li>
+      <li>Sit an arm's length away, face the screen square-on, and line your face up inside the dashed oval.</li>
+      <li>Plain, neutral top if possible; take glasses off; keep a relaxed, neutral expression and stay still once it starts.</li>
+      <li>Everything runs on this device. Nothing is uploaded anywhere.</li>
+    </ul>
+    <div class="btnrow">
+      <button id="startBtn">Start camera</button>
+    </div>
+    <div id="camError" class="err hidden" style="margin-top:16px;"></div>
+  </div>
+</div>
+
+<!-- ============ STAGE ============ -->
+<div id="stage" class="hidden">
+  <div id="pill">Getting ready…</div>
+  <div id="videoBox">
+    <video id="video" autoplay playsinline muted></video>
+    <div id="oval"></div>
+  </div>
+  <div id="countdown" class="hidden">3</div>
+  <div id="progressOuter"><div id="progressInner"></div></div>
+  <button id="readyBtn">I'm in position — start the test</button>
+  <button id="abortBtn" class="hidden">Stop</button>
+</div>
+<div id="flash"></div>
+
+<!-- ============ RESULTS ============ -->
+<div class="wrap hidden" id="resultsView">
+  <div class="card">
+    <p class="sub" style="margin-bottom:2px;">Your season</p>
+    <div class="verdict" id="verdict">—</div>
+    <p class="conf" id="confidence">—</p>
+    <p id="axisSummary">—</p>
+    <p class="conf" id="toneLine">—</p>
+    <p id="signalWarn" class="err hidden"></p>
+
+    <h2>Strongest colours</h2>
+    <div class="chips" id="topChips"></div>
+    <h2>Hardest colours for you</h2>
+    <div class="chips" id="bottomChips"></div>
+
+    <h2>The diagnostic pairs</h2>
+    <table>
+      <thead><tr><th>Test</th><th>Winner</th><th>Scores</th><th>Margin</th></tr></thead>
+      <tbody id="pairRows"></tbody>
+    </table>
+
+    <h2>Every colour, ranked</h2>
+    <div id="rankList"></div>
+
+    <h2>Your photos</h2>
+    <div class="grid" id="photoGrid"></div>
+
+    <div class="btnrow">
+      <button id="sheetBtn">Download contact sheet (JPG)</button>
+      <button id="summaryBtn" class="secondary">Download summary (text)</button>
+      <button id="retakeBtn" class="secondary">Retake</button>
+    </div>
+    <p class="note" style="margin-top:20px;">How to read this: the score for each colour measures how calm and even your skin stayed under it compared with your own neutral-grey baseline frames (taken first and last, which also check that the light didn't drift). Warmth lost, blotchiness gained, or a washed-out/drained shift all cost points; a harmonious warm cast does not. The verdict comes from the pattern across pairs and colour families, not from any single frame — exactly as a human analyst weights it. It's an indicative automated reading, not a substitute for in-person fabric draping in daylight.<br><br>
+    <strong>What v2 measures (in the downloaded summary):</strong> skin colour in CIELAB; the Individual Typology Angle (Chardon et al., 1991) from your baseline frames; per-colour erythema and melanin indices (after Diffey et al., 1984 — the dermatology-standard redness measures, computed from the optical densities of the green and red channels); and an under-eye shadow index from the periorbital zone (cheek redness and periorbital luminance are the published facial-health cues — Alex et al., 2016). The erythema shift is reported rather than scored: strong warm colours raise it whether they suit you or not, so it describes the cast, it doesn't judge it. Skin-pixel detection uses rules in the family of Kovac, Peer &amp; Solina (2003), with thresholds adapted for screen-lit frames. The drape-signal check compares how much your skin's brightness actually moved across colours — in a bright room the screen stops being the light source and every score compresses towards "fine", which the app now flags instead of hiding.<br><br>
+    <strong>About the tone numbers:</strong> ITA bands and the Monk Skin Tone Scale assume calibrated viewing conditions; a webcam in a living room isn't one, so both are shown as uncalibrated values for comparing your own runs on the same device, not as clinical categories. Monk Skin Tone Scale: Monk, Ellis (2019), skintone.google, used under the Creative Commons Attribution 4.0 International licence.</p>
+  </div>
+</div>
+
+<script>
+"use strict";
+var STAGES = [
+  { id:"grey",      name:"Neutral grey (baseline)", hex:"#7f7f7f" },
+  { id:"white",     name:"Pure white",              hex:"#ffffff" },
+  { id:"ivory",     name:"Ivory",                   hex:"#f3e5cf" },
+  { id:"gold",      name:"Gold",                    hex:"#c9a227" },
+  { id:"silver",    name:"Silver",                  hex:"#c7c9cc" },
+  { id:"orange",    name:"Bright orange",           hex:"#e8720c" },
+  { id:"fuchsia",   name:"Fuchsia",                 hex:"#c9187e" },
+  { id:"rust",      name:"Rust",                    hex:"#9e3b1e" },
+  { id:"burgundy",  name:"Burgundy",                hex:"#6e1423" },
+  { id:"coral",     name:"Coral",                   hex:"#ff7a59" },
+  { id:"dusty",     name:"Dusty pink",              hex:"#d9a1a8" },
+  { id:"olive",     name:"Olive",                   hex:"#6c7040" },
+  { id:"royal",     name:"Royal blue",              hex:"#1d4fa3" },
+  { id:"navy",      name:"Navy",                    hex:"#1f3350" },
+  { id:"chocolate", name:"Chocolate",               hex:"#3a2317" },
+  { id:"black",     name:"Black",                   hex:"#0a0a0a" },
+  { id:"grey2",     name:"Neutral grey (repeat)",   hex:"#7f7f7f" }
+];
+var PAIRS = [
+  ["ivory","white","Whites — warm vs optical"],
+  ["gold","silver","Metals — warm vs cool"],
+  ["rust","burgundy","Deep — warm vs cool"],
+  ["dusty","coral","Pink/orange — soft vs bright"],
+  ["olive","royal","Muted warm vs bright cool"],
+  ["navy","black","Dark neutrals"]
+];
+var SETS = {
+  warm:   ["ivory","gold","rust","olive","chocolate"],
+  cool:   ["white","silver","burgundy","fuchsia","royal"],
+  muted:  ["rust","olive","dusty","navy","chocolate"],
+  bright: ["orange","fuchsia","coral","royal"],
+  light:  ["ivory","dusty","gold"],
+  deep:   ["chocolate","burgundy","black","navy"]
+};
+var HOLD_MS = 2100, CAPTURE_AT_MS = 1500;
+
+var video = document.getElementById('video');
+var stream = null, running = false, aborted = false;
+var captures = {};   // id -> {dataUrl, canvas}
+var results = null;
+
+function $(id){ return document.getElementById(id); }
+function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
+function median(arr){
+  var a = arr.slice().sort(function(x,y){ return x-y; });
+  var m = Math.floor(a.length/2);
+  return a.length % 2 ? a[m] : (a[m-1]+a[m])/2;
+}
+function clamp(v,lo,hi){ return Math.max(lo, Math.min(hi, v)); }
+
+$('startBtn').addEventListener('click', function(){
+  $('camError').classList.add('hidden');
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    return showError("This browser can't reach a camera from a page. Try Chrome, and open this file from a local address (or just double-click it in Chrome).");
+  }
+  navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 960 } }, audio: false })
+    .then(function(s){
+      stream = s; video.srcObject = s;
+      $('introView').classList.add('hidden');
+      $('stage').classList.remove('hidden');
+      document.body.style.background = "#7f7f7f";
+      $('pill').textContent = "Line your face up in the oval, then press start";
+      try { if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(function(){}); } catch(e){}
+    })
+    .catch(function(err){
+      showError("Camera permission was refused or no camera was found (" + err.name + "). Allow camera access for this page and try again.");
+    });
+});
+function showError(msg){
+  var el = $('camError'); el.textContent = msg; el.classList.remove('hidden');
+}
+
+$('readyBtn').addEventListener('click', function(){ runTest(); });
+$('abortBtn').addEventListener('click', function(){ aborted = true; });
+
+async function runTest(){
+  if (running) return;
+  running = true; aborted = false; captures = {};
+  $('readyBtn').classList.add('hidden');
+  $('abortBtn').classList.remove('hidden');
+  var cd = $('countdown');
+  for (var n = 3; n >= 1; n--) {
+    if (aborted) return stopEarly();
+    cd.textContent = n; cd.classList.remove('hidden');
+    $('pill').textContent = "Starting — keep still, neutral expression";
+    await sleep(800);
+  }
+  cd.classList.add('hidden');
+  for (var i = 0; i < STAGES.length; i++) {
+    if (aborted) return stopEarly();
+    var st = STAGES[i];
+    document.body.style.background = st.hex;
+    $('pill').textContent = (i+1) + " / " + STAGES.length + " · " + st.name;
+    $('progressInner').style.width = ((i) / STAGES.length * 100) + "%";
+    await sleep(CAPTURE_AT_MS);
+    if (aborted) return stopEarly();
+    captureFrame(st.id);
+    flashEl();
+    await sleep(HOLD_MS - CAPTURE_AT_MS);
+  }
+  $('progressInner').style.width = "100%";
+  $('pill').textContent = "Done — scoring your photos…";
+  await sleep(350);
+  finish();
+}
+function stopEarly(){
+  running = false;
+  $('stage').classList.add('hidden');
+  $('introView').classList.remove('hidden');
+  document.body.style.background = "#7f7f7f";
+  $('readyBtn').classList.remove('hidden');
+  $('abortBtn').classList.add('hidden');
+  if (document.exitFullscreen && document.fullscreenElement) document.exitFullscreen().catch(function(){});
+}
+function flashEl(){
+  var f = $('flash');
+  f.style.transition = "none"; f.style.opacity = "0.35";
+  requestAnimationFrame(function(){
+    f.style.transition = "opacity 0.25s"; f.style.opacity = "0";
+  });
+}
+function captureFrame(id){
+  var c = document.createElement('canvas');
+  c.width = video.videoWidth; c.height = video.videoHeight;
+  var ctx = c.getContext('2d');
+  ctx.translate(c.width, 0); ctx.scale(-1, 1);   // un-mirror
+  ctx.drawImage(video, 0, 0);
+  captures[id] = { canvas: c, dataUrl: c.toDataURL('image/jpeg', 0.85) };
+}
+
+/* ---------- analysis ---------- */
+/* Score core: the method validated on the original test photos (v1, unchanged in v2).
+   v2 adds a measurement layer in the same pixel pass: face zones (forehead /
+   periorbital / cheeks), CIELAB conversion, Diffey erythema & melanin indices. */
+var ZONES = {
+  forehead: [0.30, 0.08, 0.70, 0.28],
+  peri:     [0.28, 0.38, 0.72, 0.52],
+  cheekL:   [0.10, 0.52, 0.38, 0.76],
+  cheekR:   [0.62, 0.52, 0.90, 0.76]
+};
+function zoneOf(fx, fy){
+  for (var zn in ZONES) {
+    var z = ZONES[zn];
+    if (fx >= z[0] && fx < z[2] && fy >= z[1] && fy < z[3]) return zn;
+  }
+  return null;
+}
+function rgb2lab(r, g, b){
+  function lin(c){
+    c = c / 255;
+    return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  }
+  var R = lin(r), G = lin(g), B = lin(b);
+  var X = (R*0.4124 + G*0.3576 + B*0.1805) / 0.95047;
+  var Y =  R*0.2126 + G*0.7152 + B*0.0722;
+  var Z = (R*0.0193 + G*0.1192 + B*0.9505) / 1.08883;
+  function f(t){ return t > 0.008856 ? Math.cbrt(t) : 7.787*t + 16/116; }
+  var fx = f(X), fy = f(Y), fz = f(Z);
+  return { L: 116*fy - 16, a: 500*(fx - fy), b: 200*(fy - fz) };
+}
+/* Monk Skin Tone Scale, Lab (D65) values as published by Google.
+   Monk, Ellis. "Monk Skin Tone Scale," 2019, skintone.google — CC BY 4.0. */
+var MONK_LAB = [
+  [94.211,1.503,5.422],[92.275,2.061,7.280],[93.091,0.216,14.205],[87.573,0.459,17.748],
+  [77.902,3.471,23.136],[55.142,7.783,26.740],[42.470,12.325,20.530],[30.678,11.667,13.335],
+  [21.069,2.690,5.964],[14.610,1.482,3.525]
+];
+function skinStats(canvas){
+  var w = canvas.width, h = canvas.height, sx, sy, sw, sh;
+  if (h > w) { sx = 0.22*w; sw = 0.56*w; sy = 0.10*h; sh = 0.64*h; }
+  else       { sx = 0.33*w; sw = 0.34*w; sy = 0.05*h; sh = 0.90*h; }
+  var small = document.createElement('canvas');
+  small.width = 180; small.height = Math.max(60, Math.round(180 * sh / sw));
+  var ctx = small.getContext('2d');
+  ctx.drawImage(canvas, sx, sy, sw, sh, 0, 0, small.width, small.height);
+  var data = ctx.getImageData(0, 0, small.width, small.height).data;
+  var Rs=[], Gs=[], Bs=[], Ys=[], n=0;
+  var zoneYs = { forehead: [], peri: [], cheekL: [], cheekR: [] };
+  var W = small.width, H = small.height;
+  for (var p = 0; p < data.length; p += 4) {
+    var r = data[p], g = data[p+1], b = data[p+2];
+    if (r > 55 && r > g + 6 && g >= b - 8 && r < 235 && (r - b) > 12 && (r - b) < 110) {
+      var Yv = 0.299*r + 0.587*g + 0.114*b;
+      Rs.push(r); Gs.push(g); Bs.push(b); Ys.push(Yv); n++;
+      var idx = p / 4, zn = zoneOf((idx % W) / W, Math.floor(idx / W) / H);
+      if (zn) zoneYs[zn].push(Yv);
+    }
+  }
+  if (n < 500) return null;
+  var ys = Ys.slice().sort(function(a,b){ return a-b; });
+  var mR = median(Rs), mG = median(Gs), mB = median(Bs);
+  var lab = rgb2lab(mR, mG, mB);
+  function zMed(z){ return zoneYs[z].length >= 30 ? median(zoneYs[z]) : null; }
+  var periY = zMed('peri'), cL = zMed('cheekL'), cR = zMed('cheekR');
+  var cheekVals = [cL, cR].filter(function(v){ return v !== null; });
+  var cheekY = cheekVals.length ? cheekVals.reduce(function(a,b){ return a+b; }, 0) / cheekVals.length : null;
+  return {
+    n: n,
+    Y: median(Ys),
+    rg: mR - mG,
+    rb: mR - mB,
+    iqr: ys[Math.floor(ys.length*0.75)] - ys[Math.floor(ys.length*0.25)],
+    L: lab.L, a: lab.a, b: lab.b,
+    EI: (-Math.log10(Math.max(mG,1)/255)) - (-Math.log10(Math.max(mR,1)/255)),
+    MI: -Math.log10(Math.max(mR,1)/255),
+    periY: periY, cheekY: cheekY,
+    shadow: (periY !== null && cheekY !== null) ? cheekY - periY : null
+  };
+}
+function scoreFrame(s, base){
+  var sc = 100;
+  sc -= 1.0 * Math.max(0, s.iqr - base.iqr);
+  sc -= 0.6 * Math.abs(s.Y - base.Y);
+  sc -= 25  * Math.max(0, 1 - s.n / base.n);
+  sc -= 0.8 * Math.max(0, -(s.rg - base.rg));
+  sc -= 0.8 * Math.max(0, -(s.rb - base.rb));
+  return clamp(Math.round(sc * 10) / 10, 0, 100);
+}
+function avgScore(ids, scores){
+  var vals = ids.map(function(id){ return scores[id]; }).filter(function(v){ return typeof v === 'number'; });
+  if (!vals.length) return null;
+  return vals.reduce(function(a,b){ return a+b; }, 0) / vals.length;
+}
+
+function finish(){
+  running = false;
+  if (document.exitFullscreen && document.fullscreenElement) document.exitFullscreen().catch(function(){});
+  var stats = {}, id;
+  for (id in captures) stats[id] = skinStats(captures[id].canvas);
+  if (!stats.grey || (!stats.grey2 && !stats.grey)) {
+    alert("I couldn't find enough skin in the baseline frames — the face probably wasn't inside the oval, or the light was too low. Please retake, a little closer to the screen.");
+    return retake();
+  }
+  var g1 = stats.grey, g2 = stats.grey2 || stats.grey;
+  var base = { n:(g1.n+g2.n)/2, Y:(g1.Y+g2.Y)/2, rg:(g1.rg+g2.rg)/2, rb:(g1.rb+g2.rb)/2, iqr:(g1.iqr+g2.iqr)/2 };
+  var drift = Math.abs(g1.Y - g2.Y) > 12 || Math.abs(g1.rg - g2.rg) > 10;
+  /* v2 measurement layer, all from the same baseline frames */
+  var baseLab = { L:(g1.L+g2.L)/2, a:(g1.a+g2.a)/2, b:(g1.b+g2.b)/2 };
+  var baseEI = (g1.EI + g2.EI) / 2;
+  var shadowVals = [g1.shadow, g2.shadow].filter(function(v){ return v !== null; });
+  var baseShadow = shadowVals.length ? shadowVals.reduce(function(x,y){ return x+y; }, 0) / shadowVals.length : null;
+  var ita = Math.abs(baseLab.b) > 0.5 ? Math.atan((baseLab.L - 50) / baseLab.b) * 180 / Math.PI : null;
+  var monk = null, monkDist = null;
+  MONK_LAB.forEach(function(m, i){
+    var d = Math.sqrt(Math.pow(baseLab.L-m[0],2) + Math.pow(baseLab.a-m[1],2) + Math.pow(baseLab.b-m[2],2));
+    if (monkDist === null || d < monkDist) { monkDist = d; monk = i + 1; }
+  });
+  var signalSum = 0, signalCount = 0;
+  for (id in stats) {
+    if (id !== 'grey' && id !== 'grey2' && stats[id]) { signalSum += Math.abs(stats[id].Y - base.Y); signalCount++; }
+  }
+  var signal = signalCount ? signalSum / signalCount : 0;
+  var weakSignal = signal < 4.5;
+  var scores = {};
+  for (id in stats) scores[id] = stats[id] ? scoreFrame(stats[id], base) : null;
+
+  var warm = avgScore(SETS.warm, scores), cool = avgScore(SETS.cool, scores);
+  var muted = avgScore(SETS.muted, scores), bright = avgScore(SETS.bright, scores);
+  var light = avgScore(SETS.light, scores), deep = avgScore(SETS.deep, scores);
+  var warmth = warm - cool, softness = muted - bright, valueGap = light - deep;
+  var isWarm = warmth >= 0, isSoft = softness >= 0;
+  var isDeep = base.Y < 80 && valueGap < -4;
+  var isLight = base.Y >= 95 || valueGap > 4;
+  var season;
+  if (isWarm && isSoft)       season = isDeep ? "True Autumn" : "Soft Autumn";
+  else if (isWarm && !isSoft) season = isLight ? "Light Spring" : "True Spring";
+  else if (!isWarm && isSoft) season = isLight ? "Light Summer" : "Soft Summer";
+  else                        season = isDeep ? "Deep Winter" : "True Winter";
+
+  var margin = Math.min(Math.abs(warmth), Math.abs(softness));
+  var confidence = margin >= 8 ? "Good" : (margin >= 4 ? "Moderate" : "Low — the signals were close; a retake in steadier light may sharpen it");
+  if (drift) confidence = "Moderate at best — the two grey frames drifted, so the light or your position shifted during the run";
+
+  if (weakSignal) confidence = "Conditions-limited — the drape signal was weak (see the warning below), so treat this as indicative only";
+  results = { season: season, confidence: confidence, scores: scores, stats: stats,
+              warmth: warmth, softness: softness, valueGap: valueGap, baseY: base.Y, drift: drift,
+              baseLab: baseLab, baseEI: baseEI, baseShadow: baseShadow, ita: ita,
+              monk: monk, monkDist: monkDist, signal: signal, weakSignal: weakSignal };
+  renderResults();
+}
+
+function stageById(id){
+  for (var i = 0; i < STAGES.length; i++) if (STAGES[i].id === id) return STAGES[i];
+  return null;
+}
+function renderResults(){
+  $('stage').classList.add('hidden');
+  $('resultsView').classList.remove('hidden');
+  document.body.style.background = "#eceae6";
+  window.scrollTo(0,0);
+  var r = results;
+  $('verdict').textContent = r.season;
+  $('confidence').textContent = "Confidence: " + r.confidence;
+  $('axisSummary').textContent =
+    (r.warmth >= 0 ? "Warm beat cool by " + r.warmth.toFixed(1) + " points" : "Cool beat warm by " + Math.abs(r.warmth).toFixed(1) + " points") + " · " +
+    (r.softness >= 0 ? "muted beat bright by " + r.softness.toFixed(1) : "bright beat muted by " + Math.abs(r.softness).toFixed(1)) + " · " +
+    "baseline skin lightness " + Math.round(r.baseY) + "/255." +
+    (r.drift ? " Note: the closing grey frame drifted from the opening one." : "");
+  $('toneLine').textContent =
+    "Measured from your grey-baseline frames: skin L* " + r.baseLab.L.toFixed(0) +
+    ", a* " + r.baseLab.a.toFixed(0) + ", b* " + r.baseLab.b.toFixed(0) +
+    " · ITA " + (r.ita === null ? "—" : r.ita.toFixed(0) + "°") + " (uncalibrated)" +
+    " · nearest Monk tone " + r.monk + " of 10 (uncalibrated estimate — see the note below)" +
+    " · drape signal " + r.signal.toFixed(1) + (r.weakSignal ? " (weak)" : " (healthy)");
+  var sw = $('signalWarn');
+  if (r.weakSignal) {
+    sw.classList.remove('hidden');
+    sw.textContent = "Weak drape signal (" + r.signal.toFixed(1) + "): the room light is swamping the screen, so the colours barely changed the light on your face and the scores are compressed — dark colours especially score well by default when nothing changes. For a sharper run: a dimmer room, screen brightness on maximum.";
+  } else {
+    sw.classList.add('hidden');
+  }
+
+  var ranked = STAGES.filter(function(s){ return s.id !== 'grey' && s.id !== 'grey2' && typeof r.scores[s.id] === 'number'; })
+                     .sort(function(a,b){ return r.scores[b.id] - r.scores[a.id]; });
+  function chips(list, el){
+    el.innerHTML = "";
+    list.forEach(function(s){
+      var d = document.createElement('span');
+      d.className = "chip"; d.style.background = s.hex;
+      d.textContent = s.name + " · " + r.scores[s.id].toFixed(0);
+      el.appendChild(d);
+    });
+  }
+  chips(ranked.slice(0,5), $('topChips'));
+  chips(ranked.slice(-3).reverse(), $('bottomChips'));
+
+  var rows = "";
+  PAIRS.forEach(function(pr){
+    var a = pr[0], b = pr[1];
+    if (typeof r.scores[a] !== 'number' || typeof r.scores[b] !== 'number') return;
+    var winner = r.scores[a] >= r.scores[b] ? stageById(a) : stageById(b);
+    var diff = Math.abs(r.scores[a] - r.scores[b]);
+    var m = diff >= 6 ? "Clear" : (diff >= 2 ? "Slight" : "Too close to call");
+    rows += "<tr><td>" + pr[2] + "</td><td><strong>" + winner.name + "</strong></td><td>" +
+            stageById(a).name + " " + r.scores[a].toFixed(1) + " · " + stageById(b).name + " " + r.scores[b].toFixed(1) +
+            "</td><td>" + m + "</td></tr>";
+  });
+  $('pairRows').innerHTML = rows;
+
+  var rl = "";
+  ranked.forEach(function(s){
+    rl += "<div style='margin:7px 0;'><div style='display:flex;justify-content:space-between;font-size:15px;'><span>" +
+          s.name + "</span><strong>" + r.scores[s.id].toFixed(1) + "</strong></div>" +
+          "<div class='bar'><div style='width:" + r.scores[s.id] + "%'></div></div></div>";
+  });
+  $('rankList').innerHTML = rl;
+
+  var grid = $('photoGrid'); grid.innerHTML = "";
+  STAGES.forEach(function(s){
+    if (!captures[s.id]) return;
+    var cell = document.createElement('div'); cell.className = "cell";
+    var img = document.createElement('img'); img.src = captures[s.id].dataUrl; img.alt = s.name;
+    var cap = document.createElement('div'); cap.className = "cap";
+    cap.innerHTML = "<span>" + s.name + "</span><span>" + (typeof r.scores[s.id] === 'number' ? r.scores[s.id].toFixed(0) : "—") + "</span>";
+    cell.appendChild(img); cell.appendChild(cap); grid.appendChild(cell);
+  });
+}
+
+$('sheetBtn').addEventListener('click', function(){
+  var cols = 4, cw = 320, ch = 240, label = 26;
+  var rows = Math.ceil(STAGES.length / cols);
+  var c = document.createElement('canvas');
+  c.width = cols * cw; c.height = rows * (ch + label);
+  var ctx = c.getContext('2d');
+  ctx.fillStyle = "#111"; ctx.fillRect(0, 0, c.width, c.height);
+  STAGES.forEach(function(s, i){
+    if (!captures[s.id]) return;
+    var x = (i % cols) * cw, y = Math.floor(i / cols) * (ch + label);
+    var src = captures[s.id].canvas;
+    var scale = Math.max(cw / src.width, ch / src.height);
+    var dw = src.width * scale, dh = src.height * scale;
+    ctx.drawImage(src, x + (cw - dw)/2, y + (ch - dh)/2, dw, dh);
+    ctx.fillStyle = "#111"; ctx.fillRect(x, y + ch, cw, label);
+    ctx.fillStyle = "#eee"; ctx.font = "15px sans-serif";
+    var sc = results && typeof results.scores[s.id] === 'number' ? " · " + results.scores[s.id].toFixed(0) : "";
+    ctx.fillText(s.name + sc, x + 8, y + ch + 18);
+  });
+  var a = document.createElement('a');
+  a.href = c.toDataURL('image/jpeg', 0.88);
+  a.download = "colour-finder-contact-sheet.jpg";
+  a.click();
+});
+$('summaryBtn').addEventListener('click', function(){
+  if (!results) return;
+  var lines = ["Colour Finder v2 — result", "", "Season: " + results.season, "Confidence: " + results.confidence, "",
+    "Warm vs cool margin: " + results.warmth.toFixed(1), "Muted vs bright margin: " + results.softness.toFixed(1),
+    "Light vs deep margin: " + results.valueGap.toFixed(1), "",
+    "Measured tone (grey-baseline frames, uncalibrated webcam values):",
+    "Skin Lab: L* " + results.baseLab.L.toFixed(1) + ", a* " + results.baseLab.a.toFixed(1) + ", b* " + results.baseLab.b.toFixed(1),
+    "ITA: " + (results.ita === null ? "—" : results.ita.toFixed(1) + " deg") + " (Chardon et al. 1991 formula; bands assume a calibrated colorimeter, so use this only to compare your own runs)",
+    "Nearest Monk tone: " + results.monk + " of 10 (uncalibrated estimate; Monk Skin Tone Scale, Monk 2019, CC BY 4.0)",
+    "Drape signal strength: " + results.signal.toFixed(1) + (results.weakSignal ? " — WEAK: room light swamping the screen; dark-colour scores unreliable" : " — healthy"),
+    "", "Per-colour detail (score · dE from baseline · erythema shift · under-eye shadow shift):"];
+  STAGES.forEach(function(s){
+    var st = results.stats[s.id];
+    if (typeof results.scores[s.id] !== 'number' || !st) return;
+    var dE = Math.sqrt(Math.pow(st.L - results.baseLab.L, 2) + Math.pow(st.a - results.baseLab.a, 2) + Math.pow(st.b - results.baseLab.b, 2));
+    var dEI = st.EI - results.baseEI;
+    var dSh = (st.shadow !== null && results.baseShadow !== null) ? (st.shadow - results.baseShadow) : null;
+    lines.push("- " + s.name + " (" + s.hex + "): score " + results.scores[s.id].toFixed(1) +
+      " · dE " + dE.toFixed(1) +
+      " · erythema " + (dEI >= 0 ? "+" : "") + dEI.toFixed(3) +
+      " · shadow " + (dSh === null ? "—" : (dSh >= 0 ? "+" : "") + dSh.toFixed(1)));
+  });
+  lines.push("", "Method: automated screen-drape; skin evenness/warmth-retention scored against the subject's own neutral-grey baseline (score method validated on reference photos). Erythema/melanin indices after Diffey et al. (1984), computed from optical densities of the green and red channels. Skin-pixel rules in the family of Kovac, Peer & Solina (2003), thresholds adapted for screen-lit frames. Indicative, not a substitute for in-person draping.");
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/plain" }));
+  a.download = "colour-finder-summary.txt";
+  a.click();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); }, 4000);
+});
+function retake(){
+  captures = {}; results = null;
+  $('resultsView').classList.add('hidden');
+  $('stage').classList.remove('hidden');
+  $('readyBtn').classList.remove('hidden');
+  $('abortBtn').classList.add('hidden');
+  document.body.style.background = "#7f7f7f";
+  $('pill').textContent = "Line your face up in the oval, then press start";
+  $('progressInner').style.width = "0%";
+}
+$('retakeBtn').addEventListener('click', retake);
+</script>
+</body>
+</html>
