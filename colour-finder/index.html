@@ -117,6 +117,7 @@
     <p id="axisSummary">—</p>
     <p class="conf" id="toneLine">—</p>
     <p id="signalWarn" class="err hidden"></p>
+    <p id="frameWarn" class="err hidden"></p>
 
     <h2>Strongest colours</h2>
     <div class="chips" id="topChips"></div>
@@ -184,6 +185,7 @@ var SETS = {
   deep:   ["chocolate","burgundy","black","navy"]
 };
 var HOLD_MS = 2100, CAPTURE_AT_MS = 1500;
+var NO_VERDICT = "No verdict — too few readable frames";
 
 var video = document.getElementById('video');
 var stream = null, running = false, aborted = false;
@@ -372,6 +374,14 @@ function avgScore(ids, scores){
   if (!vals.length) return null;
   return vals.reduce(function(a,b){ return a+b; }, 0) / vals.length;
 }
+/* An axis is only known when both of its sides have at least one readable frame.
+   A missing side must stay unknown (null), never be treated as a score of zero. */
+function axisGap(a, b){
+  return (typeof a === 'number' && typeof b === 'number') ? a - b : null;
+}
+function stageNames(ids){
+  return ids.map(function(id){ return stageById(id).name; }).join(", ");
+}
 
 function finish(){
   running = false;
@@ -408,22 +418,36 @@ function finish(){
   var warm = avgScore(SETS.warm, scores), cool = avgScore(SETS.cool, scores);
   var muted = avgScore(SETS.muted, scores), bright = avgScore(SETS.bright, scores);
   var light = avgScore(SETS.light, scores), deep = avgScore(SETS.deep, scores);
-  var warmth = warm - cool, softness = muted - bright, valueGap = light - deep;
-  var isWarm = warmth >= 0, isSoft = softness >= 0;
-  var isDeep = base.Y < 80 && valueGap < -4;
-  var isLight = base.Y >= 95 || valueGap > 4;
-  var season;
-  if (isWarm && isSoft)       season = isDeep ? "True Autumn" : "Soft Autumn";
-  else if (isWarm && !isSoft) season = isLight ? "Light Spring" : "True Spring";
-  else if (!isWarm && isSoft) season = isLight ? "Light Summer" : "Soft Summer";
-  else                        season = isDeep ? "Deep Winter" : "True Winter";
+  /* Colour frames with too little skin to read (or never captured). They are left
+     out of the averages and reported, never scored as zero. */
+  var colourIds = STAGES.filter(function(s){ return s.id !== 'grey' && s.id !== 'grey2'; }).map(function(s){ return s.id; });
+  var unreadable = colourIds.filter(function(cid){ return typeof scores[cid] !== 'number'; });
+  var warmth = axisGap(warm, cool), softness = axisGap(muted, bright), valueGap = axisGap(light, deep);
+  var season = null, confidence;
+  if (warmth !== null && softness !== null) {
+    var isWarm = warmth >= 0, isSoft = softness >= 0;
+    /* Depth unknown: decide lightness from the baseline alone and never claim "deep". */
+    var isDeep = valueGap !== null && base.Y < 80 && valueGap < -4;
+    var isLight = base.Y >= 95 || (valueGap !== null && valueGap > 4);
+    if (isWarm && isSoft)       season = isDeep ? "True Autumn" : "Soft Autumn";
+    else if (isWarm && !isSoft) season = isLight ? "Light Spring" : "True Spring";
+    else if (!isWarm && isSoft) season = isLight ? "Light Summer" : "Soft Summer";
+    else                        season = isDeep ? "Deep Winter" : "True Winter";
 
-  var margin = Math.min(Math.abs(warmth), Math.abs(softness));
-  var confidence = margin >= 8 ? "Good" : (margin >= 4 ? "Moderate" : "Low — the signals were close; a retake in steadier light may sharpen it");
+    var margin = Math.min(Math.abs(warmth), Math.abs(softness));
+    confidence = margin >= 8 ? "Good" : (margin >= 4 ? "Moderate" : "Low — the signals were close; a retake in steadier light may sharpen it");
+  }
   if (drift) confidence = "Moderate at best — the two grey frames drifted, so the light or your position shifted during the run";
 
   if (weakSignal) confidence = "Conditions-limited — the drape signal was weak (see the warning below), so treat this as indicative only";
-  results = { season: season, confidence: confidence, scores: scores, stats: stats,
+  if (unreadable.length) {
+    confidence = (season === null ? "None" : "Limited") + " — " + unreadable.length + " of " + colourIds.length +
+      " colour frames were unreadable (listed below), so " +
+      (season === null ? "no season is claimed" : "this verdict rests on incomplete evidence") +
+      (weakSignal ? "; the drape signal was also weak" : "") +
+      (drift ? "; the two grey frames also drifted" : "");
+  }
+  results = { season: season, confidence: confidence, unreadable: unreadable, scores: scores, stats: stats,
               warmth: warmth, softness: softness, valueGap: valueGap, baseY: base.Y, drift: drift,
               baseLab: baseLab, baseEI: baseEI, baseShadow: baseShadow, ita: ita,
               monk: monk, monkDist: monkDist, signal: signal, weakSignal: weakSignal };
@@ -440,12 +464,16 @@ function renderResults(){
   document.body.style.background = "#eceae6";
   window.scrollTo(0,0);
   var r = results;
-  $('verdict').textContent = r.season;
+  $('verdict').textContent = r.season === null ? NO_VERDICT : r.season;
   $('confidence').textContent = "Confidence: " + r.confidence;
   $('axisSummary').textContent =
-    (r.warmth >= 0 ? "Warm beat cool by " + r.warmth.toFixed(1) + " points" : "Cool beat warm by " + Math.abs(r.warmth).toFixed(1) + " points") + " · " +
-    (r.softness >= 0 ? "muted beat bright by " + r.softness.toFixed(1) : "bright beat muted by " + Math.abs(r.softness).toFixed(1)) + " · " +
+    (r.warmth === null ? "Warm vs cool could not be measured" :
+      (r.warmth >= 0 ? "Warm beat cool by " + r.warmth.toFixed(1) + " points" : "Cool beat warm by " + Math.abs(r.warmth).toFixed(1) + " points")) + " · " +
+    (r.softness === null ? "muted vs bright could not be measured" :
+      (r.softness >= 0 ? "muted beat bright by " + r.softness.toFixed(1) : "bright beat muted by " + Math.abs(r.softness).toFixed(1))) + " · " +
     "baseline skin lightness " + Math.round(r.baseY) + "/255." +
+    (r.valueGap === null ? " Depth (light vs deep) could not be measured" +
+      (r.season === null ? "." : ", so light or deep was judged from your baseline skin lightness alone.") : "") +
     (r.drift ? " Note: the closing grey frame drifted from the opening one." : "");
   $('toneLine').textContent =
     "Measured from your grey-baseline frames: skin L* " + r.baseLab.L.toFixed(0) +
@@ -459,6 +487,21 @@ function renderResults(){
     sw.textContent = "Weak drape signal (" + r.signal.toFixed(1) + "): the room light is swamping the screen, so the colours barely changed the light on your face and the scores are compressed — dark colours especially score well by default when nothing changes. For a sharper run: a dimmer room, screen brightness on maximum.";
   } else {
     sw.classList.add('hidden');
+  }
+  var fw = $('frameWarn');
+  if (r.unreadable.length) {
+    fw.classList.remove('hidden');
+    fw.textContent = "Unreadable frames (" + r.unreadable.length + " of " + (STAGES.length - 2) + " colours): " + stageNames(r.unreadable) +
+      ". Too little skin could be found in " + (r.unreadable.length === 1 ? "this frame" : "these frames") +
+      " — usually the screen colour was too dark to light your face, or you moved out of the oval — so " +
+      (r.unreadable.length === 1 ? "it was" : "they were") + " left out rather than scored." +
+      (r.season === null ? " A whole side of the warm/cool or muted/bright comparison is missing, so no season is claimed." :
+        (r.valueGap === null ? " Depth (light vs deep) could not be measured, so that part of the verdict rests on your baseline skin lightness alone." :
+          " The verdict uses only the frames that could be read.")) +
+      " Retake closer to the screen with its brightness on maximum, keeping your face inside the oval.";
+  } else {
+    fw.classList.add('hidden');
+    fw.textContent = "";
   }
 
   var ranked = STAGES.filter(function(s){ return s.id !== 'grey' && s.id !== 'grey2' && typeof r.scores[s.id] === 'number'; })
@@ -502,7 +545,7 @@ function renderResults(){
     var cell = document.createElement('div'); cell.className = "cell";
     var img = document.createElement('img'); img.src = captures[s.id].dataUrl; img.alt = s.name;
     var cap = document.createElement('div'); cap.className = "cap";
-    cap.innerHTML = "<span>" + s.name + "</span><span>" + (typeof r.scores[s.id] === 'number' ? r.scores[s.id].toFixed(0) : "—") + "</span>";
+    cap.innerHTML = "<span>" + s.name + "</span><span>" + (typeof r.scores[s.id] === 'number' ? r.scores[s.id].toFixed(0) : (r.unreadable.indexOf(s.id) >= 0 ? "unreadable" : "—")) + "</span>";
     cell.appendChild(img); cell.appendChild(cap); grid.appendChild(cell);
   });
 }
@@ -533,17 +576,24 @@ $('sheetBtn').addEventListener('click', function(){
 });
 $('summaryBtn').addEventListener('click', function(){
   if (!results) return;
-  var lines = ["Colour Finder v2 — result", "", "Season: " + results.season, "Confidence: " + results.confidence, "",
-    "Warm vs cool margin: " + results.warmth.toFixed(1), "Muted vs bright margin: " + results.softness.toFixed(1),
-    "Light vs deep margin: " + results.valueGap.toFixed(1), "",
+  function axisText(v){ return v === null ? "not measured (one side had no readable frame)" : v.toFixed(1); }
+  var lines = ["Colour Finder v2 — result", "", "Season: " + (results.season === null ? NO_VERDICT : results.season), "Confidence: " + results.confidence, "",
+    "Warm vs cool margin: " + axisText(results.warmth), "Muted vs bright margin: " + axisText(results.softness),
+    "Light vs deep margin: " + axisText(results.valueGap)];
+  if (results.unreadable.length) {
+    lines.push("Unreadable frames (too little skin found; left out, not scored): " + stageNames(results.unreadable));
+    if (results.season !== null && results.valueGap === null) lines.push("Depth could not be measured; light or deep was judged from baseline skin lightness alone.");
+  }
+  lines.push("",
     "Measured tone (grey-baseline frames, uncalibrated webcam values):",
     "Skin Lab: L* " + results.baseLab.L.toFixed(1) + ", a* " + results.baseLab.a.toFixed(1) + ", b* " + results.baseLab.b.toFixed(1),
     "ITA: " + (results.ita === null ? "—" : results.ita.toFixed(1) + " deg") + " (Chardon et al. 1991 formula; bands assume a calibrated colorimeter, so use this only to compare your own runs)",
     "Nearest Monk tone: " + results.monk + " of 10 (uncalibrated estimate; Monk Skin Tone Scale, Monk 2019, CC BY 4.0)",
     "Drape signal strength: " + results.signal.toFixed(1) + (results.weakSignal ? " — WEAK: room light swamping the screen; dark-colour scores unreliable" : " — healthy"),
-    "", "Per-colour detail (score · dE from baseline · erythema shift · under-eye shadow shift):"];
+    "", "Per-colour detail (score · dE from baseline · erythema shift · under-eye shadow shift):");
   STAGES.forEach(function(s){
     var st = results.stats[s.id];
+    if (results.unreadable.indexOf(s.id) >= 0) { lines.push("- " + s.name + " (" + s.hex + "): unreadable — too little skin found, not scored"); return; }
     if (typeof results.scores[s.id] !== 'number' || !st) return;
     var dE = Math.sqrt(Math.pow(st.L - results.baseLab.L, 2) + Math.pow(st.a - results.baseLab.a, 2) + Math.pow(st.b - results.baseLab.b, 2));
     var dEI = st.EI - results.baseEI;
