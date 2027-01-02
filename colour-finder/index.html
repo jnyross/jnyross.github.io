@@ -206,6 +206,8 @@ $('startBtn').addEventListener('click', function(){
   }
   navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 960 } }, audio: false })
     .then(function(s){
+      // Never keep two cameras open: a restart or a double click must not leak the old stream.
+      if (stream && stream !== s) releaseCamera();
       stream = s; video.srcObject = s;
       $('introView').classList.add('hidden');
       $('stage').classList.remove('hidden');
@@ -219,6 +221,11 @@ $('startBtn').addEventListener('click', function(){
 });
 function showError(msg){
   var el = $('camError'); el.textContent = msg; el.classList.remove('hidden');
+}
+function releaseCamera(){
+  if (stream) stream.getTracks().forEach(function(t){ t.stop(); });
+  stream = null;
+  video.srcObject = null;
 }
 
 $('readyBtn').addEventListener('click', function(){ runTest(); });
@@ -256,6 +263,9 @@ async function runTest(){
 }
 function stopEarly(){
   running = false;
+  releaseCamera();
+  $('countdown').classList.add('hidden');
+  $('progressInner').style.width = "0%";
   $('stage').classList.add('hidden');
   $('introView').classList.remove('hidden');
   document.body.style.background = "#7f7f7f";
